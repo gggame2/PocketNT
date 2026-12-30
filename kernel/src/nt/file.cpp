@@ -1869,12 +1869,9 @@ NTSYS(NtExtendSection) {  // handle, size (in and out)
     if (!sec) return s;
     if (sec->host_path.empty() || sec->image) return st::SECTION_NOT_EXTENDED;
     u64 size = *gp<u64>(c.arg(1));
-    struct stat sb;
-    if (fstat(sec->fd, &sb) != 0) return errno_status(errno);
-    if (size > static_cast<u64>(sb.st_size) && ftruncate(sec->fd, size) != 0) return st::SECTION_NOT_EXTENDED;
-    sec->size = std::max(sec->size, size);
-    *gp<u64>(c.arg(1)) = sec->size;
-    return st::SUCCESS;
+    s = AddressSpace::get().extend_section(*sec, size);
+    if (nt_success(s)) *gp<u64>(c.arg(1)) = size;
+    return s;
 }
 
 NTSYS(NtUnmapViewOfSection) { return AddressSpace::get().unmap_view(c.arg(1)); }

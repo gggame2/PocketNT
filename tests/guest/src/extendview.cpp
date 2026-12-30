@@ -33,11 +33,12 @@ int main() {
         if (!page(static_cast<char*>(base) + 0x3010, MEM_RESERVE, 0)) return 5;
     }
     LARGE_INTEGER length{};
-    length.QuadPart = 0x4000;
-    if (extend(section, &length) < 0 || GetFileSize(file, nullptr) != 0x4000) return 6;
+    length.QuadPart = 0x10000;
+    if (extend(section, &length) < 0 || GetFileSize(file, nullptr) != 0x10000) return 6;
     for (int i = 0; i < 3; ++i) {
         char* p = const_cast<char*>(views[i]);
-        if (!page(p + 0x3010, MEM_COMMIT, protection[i]) || !page(p + 0x4010, MEM_RESERVE, 0)) return 7;
+        if (!page(p + 0x3010, MEM_COMMIT, protection[i]) || !page(p + 0xffff, MEM_COMMIT, protection[i]) ||
+            !page(p + 0x10010, MEM_RESERVE, 0)) return 7;
     }
     views[0][0x3010] = 42;
     if (views[1][0x3010] != 42 || views[2][0x3010] != 42) return 8;
