@@ -21,6 +21,11 @@ session() {
             sleep 1
             printf 'k 17 1\nk 83 1\nk 83 0\nk 17 0\n' >>input
         fi
+        if [[ $name == sheet && $t == 25 ]]; then
+            printf 'k 39 1\nk 39 0\nk 39 1\nk 39 0\nt Test667\nk 13 1\nk 13 0\n' >>input
+            sleep 1
+            printf 'k 17 1\nk 83 1\nk 83 0\nk 17 0\n' >>input
+        fi
         kill -0 "$pid" 2>/dev/null || break
     done
     wait "$pid" || echo "exit $?"
@@ -31,25 +36,27 @@ session() {
 }
 if echo '075d048873855bf2f7dba0cd5741e79e12fde633854c76a1b212a5d2f550b828  ../wps.exe' | sha256sum -c; then
     mv ../wps.exe rootfs/setupwps.exe
-    session setup 150 ../updated/pocketnt 'C:\setupwps.exe' /S
+    session setup 115 ./pocketnt 'C:\setupwps.exe' /S
     exe=$(find rootfs -iname wps.exe -print -quit)
     if test -n "$exe"; then
         path=$(echo "$exe" | sed 's|^rootfs|C:|;s|/|\\|g')
-        session writer 90 ../updated/pocketnt "$path"
+        session writer 50 ./pocketnt "$path"
         echo '{\rtf1\ansi PocketNT667}' >rootfs/sample.rtf
-        session edit 65 ../updated/pocketnt "$path" 'C:\sample.rtf'
+        session edit 55 ./pocketnt "$path" 'C:\sample.rtf'
         if grep -aq CloudEdit667 rootfs/sample.rtf; then echo saved >results/edit-status; else echo unconfirmed >results/edit-status; fi
-        session reopen 50 ../updated/pocketnt "$path" 'C:\sample.rtf'
+        session reopen 35 ./pocketnt "$path" 'C:\sample.rtf'
         et=$(find rootfs -iname et.exe -print -quit)
         if test -n "$et"; then
             echo 'PocketNT,667' >rootfs/sample.csv
             et=$(echo "$et" | sed 's|^rootfs|C:|;s|/|\\|g')
-            session sheet 60 ../updated/pocketnt "$et" 'C:\sample.csv'
+            session sheet 55 ./pocketnt "$et" 'C:\sample.csv'
+            if grep -aq Test667 rootfs/sample.csv; then echo saved >results/sheet-status; else echo unconfirmed >results/sheet-status; fi
+            session sheetagain 35 ./pocketnt "$et" 'C:\sample.csv'
         fi
     fi
 fi
 if [[ $(stat -c%s ../wecom.exe) == 659236832 ]]; then
     mv ../wecom.exe rootfs/WeCom_5.0.13.6005.exe
 
-    session after 60 ../fixed/pocketnt 'C:\WeCom_5.0.13.6005.exe'
+    session after 48 ./pocketnt 'C:\WeCom_5.0.13.6005.exe'
 fi

@@ -14,34 +14,32 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: kernel
-          run-id: 52719499022
+          run-id: 52726532083
           github-token: ${{ github.token }}
           path: pnt
       - uses: actions/download-artifact@v4
         with:
-          name: kernel
-          run-id: 52723573917
+          name: PocketNT-debug
+          run-id: 52726532083
           github-token: ${{ github.token }}
-          path: fixed
+          path: apk
+      - name: Use the actual APK assets and stripped kernel
+        run: |
+          echo 'e700e99a2ddc4621f3d33a071ec462785e97173a40e4fdeb182977f05e96083e  apk/PocketNT.apk' | sha256sum -c
+          unzip -j apk/PocketNT.apk 'assets/*' -d build/guest
+          unzip -p apk/PocketNT.apk lib/arm64-v8a/libpocketnt.so >pnt/pocketnt
       - name: Fetch installers
         run: |
           curl -fsSL --retry 2 --max-time 240 -A Mozilla/5.0 -o wps.exe https://pc-package.wpscdn.cn/wps/download/wps_arm64_beta20.3102.exe &
           curl -fsSL --retry 2 --max-time 240 -o wecom.exe https://dldir1.qq.com/wework/work_weixin/WeCom_5.0.13.6005.exe &
           wait
           sha256sum *.exe || true
-          chmod +x fixed/pocketnt
+          test -s wps.exe && test -s wecom.exe
       - name: Make the computer more like a phone
         run: |
           uname -a
           sudo sysctl kernel.yama.ptrace_scope=0  # Windows' processes read each other's memory
           sudo scripts/local/tzdata.py /system/usr/share/zoneinfo/tzdata
-      - name: Build the shell and the drivers
-        run: |
-          pip install --break-system-packages ziglang==0.17.0 || pip install --break-system-packages ziglang
-          printf '#!/bin/sh\nexec python3 -m ziglang "$@"\n' | sudo tee /usr/local/bin/zig >/dev/null
-          sudo chmod +x /usr/local/bin/zig
-          ./scripts/build_driver.sh
-          ./scripts/build_shell.sh
       - name: Get Windows from Microsoft
         run: python3 scripts/get_windows.py zh windows.esd
       - name: Install it
@@ -55,22 +53,6 @@ jobs:
           df -h .
       - name: It starts
         run: cd pnt && timeout 120 ./pocketnt --root rootfs cmd.exe /c ver
-      - name: Wait for the view fix
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          for i in {1..40}; do
-            if gh api repos/gggame2/PocketNT/actions/runs/52726253179/artifacts --jq '.artifacts[].name' | grep -qx kernel; then exit 0; fi
-            sleep 15
-          done
-          exit 1
-      - uses: actions/download-artifact@v4
-        with:
-          name: kernel
-          run-id: 52726253179
-          github-token: ${{ github.token }}
-          path: updated
-      - run: chmod +x updated/pocketnt && sha256sum updated/pocketnt fixed/pocketnt
       - name: Controlled GUI sessions
         run: bash scripts/cloud-apps.sh
       - uses: actions/upload-artifact@v4
