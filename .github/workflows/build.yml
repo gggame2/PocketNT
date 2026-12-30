@@ -1,4 +1,4 @@
-name: Cloud application checks
+name: Section baseline
 on: push
 permissions:
   contents: read
@@ -17,49 +17,24 @@ jobs:
           run-id: 52719499022
           github-token: ${{ github.token }}
           path: pnt
-      - uses: actions/download-artifact@v4
-        with:
-          name: kernel
-          run-id: 52718978498
-          github-token: ${{ github.token }}
-          path: fixed
-      - name: Fetch installers
-        run: |
-          curl -fsSL --retry 2 --max-time 240 -A Mozilla/5.0 -o wps.exe https://pc-package.wpscdn.cn/wps/download/wps_arm64_beta20.3102.exe &
-          curl -fsSL --retry 2 --max-time 240 -o wecom.exe https://dldir1.qq.com/wework/work_weixin/WeCom_5.0.13.6005.exe &
-          wait
-          sha256sum *.exe || true
-          chmod +x fixed/pocketnt
       - name: Make the computer more like a phone
         run: |
           uname -a
           sudo sysctl kernel.yama.ptrace_scope=0  # Windows' processes read each other's memory
           sudo scripts/local/tzdata.py /system/usr/share/zoneinfo/tzdata
-      - name: Build the shell and the drivers
+      - name: Install Zig
         run: |
           pip install --break-system-packages ziglang==0.17.0 || pip install --break-system-packages ziglang
           printf '#!/bin/sh\nexec python3 -m ziglang "$@"\n' | sudo tee /usr/local/bin/zig >/dev/null
           sudo chmod +x /usr/local/bin/zig
-          ./scripts/build_driver.sh
-          ./scripts/build_shell.sh
       - name: Get Windows from Microsoft
-        run: python3 scripts/get_windows.py zh windows.esd
+        run: python3 scripts/get_windows.py en windows.esd
       - name: Install it
         run: |
           chmod +x pnt/pocketnt pnt/pntsetup
           edition=$(pnt/pntsetup list windows.esd | awk -F'\t' '$2 == "Professional" && $5 == "12" && $7 == "Client" { print $1; exit }')
           pnt/pntsetup install windows.esd "$edition" pnt/rootfs | tail -1
           rm windows.esd
-          cp build/guest/pntshell.exe build/guest/pnt*.dll pnt/rootfs/Windows/System32/
-          for d in d3d audio vk gl sxs ui; do cp build/guest/pnt${d}32.dll pnt/rootfs/Windows/SysWOW64/pnt$d.dll; done
-          df -h .
-      - name: It starts
-        run: cd pnt && timeout 120 ./pocketnt --root rootfs cmd.exe /c ver
-      - name: Controlled GUI sessions
-        run: bash scripts/cloud-apps.sh
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: observations
-          path: pnt/results/
-          retention-days: 1
+          zig cc -target aarch64-windows-gnu -Os -fno-stack-protector -nostdlib scripts/section667.c -lkernel32 -luser32 -Wl,--subsystem,console -o pnt/rootfs/section667.exe
+          cd pnt
+          timeout 60 ./pocketnt --root rootfs -v 'C:\section667.exe'
