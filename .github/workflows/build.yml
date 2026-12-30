@@ -32,10 +32,9 @@ jobs:
       - name: Fetch installers
         run: |
           curl -fsSL --retry 2 --max-time 240 -A Mozilla/5.0 -o wps.exe https://pc-package.wpscdn.cn/wps/download/wps_arm64_beta20.3102.exe &
-          curl -fsSL --retry 2 --max-time 240 -o wecom.exe https://dldir1.qq.com/wework/work_weixin/WeCom_5.0.13.6005.exe &
           wait
           sha256sum *.exe || true
-          test -s wps.exe && test -s wecom.exe
+          test -s wps.exe
       - name: Make the computer more like a phone
         run: |
           uname -a

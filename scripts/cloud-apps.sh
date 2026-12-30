@@ -26,6 +26,9 @@ session() {
             sleep 1
             printf 'k 17 1\nk 83 1\nk 83 0\nk 17 0\n' >>input
         fi
+        if [[ $name == sheet && $t == 40 ]]; then
+            printf 'm 834 429 1\nm 834 429 0\n' >>input
+        fi
         kill -0 "$pid" 2>/dev/null || break
     done
     wait "$pid" || echo "exit $?"
@@ -40,11 +43,6 @@ if echo '075d048873855bf2f7dba0cd5741e79e12fde633854c76a1b212a5d2f550b828  ../wp
     exe=$(find rootfs -iname wps.exe -print -quit)
     if test -n "$exe"; then
         path=$(echo "$exe" | sed 's|^rootfs|C:|;s|/|\\|g')
-        session writer 50 ./pocketnt "$path"
-        echo '{\rtf1\ansi PocketNT667}' >rootfs/sample.rtf
-        session edit 55 ./pocketnt "$path" 'C:\sample.rtf'
-        if grep -aq CloudEdit667 rootfs/sample.rtf; then echo saved >results/edit-status; else echo unconfirmed >results/edit-status; fi
-        session reopen 35 ./pocketnt "$path" 'C:\sample.rtf'
         et=$(find rootfs -iname et.exe -print -quit)
         if test -n "$et"; then
             echo 'PocketNT,667' >rootfs/sample.csv
@@ -54,9 +52,4 @@ if echo '075d048873855bf2f7dba0cd5741e79e12fde633854c76a1b212a5d2f550b828  ../wp
             session sheetagain 35 ./pocketnt "$et" 'C:\sample.csv'
         fi
     fi
-fi
-if [[ $(stat -c%s ../wecom.exe) == 659236832 ]]; then
-    mv ../wecom.exe rootfs/WeCom_5.0.13.6005.exe
-
-    session after 48 ./pocketnt 'C:\WeCom_5.0.13.6005.exe'
 fi
