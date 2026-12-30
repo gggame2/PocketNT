@@ -120,6 +120,7 @@ if command -v zig >/dev/null; then
     guest pipenames
     guest pipewhole
     guest extendview
+    guest pipenowait
     guest handedpipe -municode
     guest codedata
     guest dibs -luser32 -lgdi32
