@@ -50,7 +50,7 @@ jobs:
           pnt/pntsetup install windows.esd "$edition" pnt/rootfs | tail -1
           rm windows.esd
           cp build/guest/pntshell.exe build/guest/pnt*.dll pnt/rootfs/Windows/System32/
-          for d in d3d audio vk gl sxs ui; do cp build/guest/pnt${d}32.dll pnt/rootfs/Windows/SysWOW64/pnt$d.dll; done
+          for d in d3d audio gl sxs ui; do cp build/guest/pnt${d}32.dll pnt/rootfs/Windows/SysWOW64/pnt$d.dll; done
           df -h .
       - name: It starts
         run: cd pnt && timeout 120 ./pocketnt --root rootfs cmd.exe /c ver
