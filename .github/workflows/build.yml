@@ -19,7 +19,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: build-${{ github.event.pull_request.number || github.ref }}
+  group: perflab-dll-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
   checks:
@@ -189,6 +189,52 @@ jobs:
                   f.seek(-4096, 2)
                   if b'perfprobe.exe' in f.read(): hits.append(path)
           assert len(hits) == 1, hits
+          PY
+      - name: Relocated 32-bit DLL and private writes
+        run: |
+          cd pnt
+          cat >large.c <<'EOF'
+          static volatile unsigned char room[24*1024*1024];
+          static volatile unsigned char * volatile ptr = room;
+          __declspec(dllexport) int check(void) {
+              if (ptr != room || ptr[0] || ptr[sizeof(room)-1]) return 0;
+              ptr[0]=7;
+              return 1;
+          }
+          EOF
+          cat >caller.c <<'EOF'
+          #include <windows.h>
+          #include <stdio.h>
+          int main(int argc, char** argv) {
+              if (argc>1) VirtualAlloc((void*)0x10000000, 0x2000000, MEM_RESERVE, PAGE_NOACCESS);
+              HMODULE dll = LoadLibraryA("lablarge.dll");
+              if (!dll) return 1;
+              int (*check)(void) = (int (*)(void))GetProcAddress(dll,"check");
+              if (!check || !check()) return 2;
+              printf("dll-passed %p\n", (void*)dll);
+              return 0;
+          }
+          EOF
+          zig cc -target x86-windows-gnu -O1 -s -shared large.c -o rootfs/Windows/lablarge.dll
+          zig cc -target x86-windows-gnu -O1 -s caller.c -o rootfs/Windows/labcaller.exe
+          for arg in reserve reserve "" reserve; do
+            timeout 90 ./pocketnt --root rootfs -v --log dll.log 'C:\Windows\labcaller.exe' $arg >out
+            grep dll-passed out
+            grep -i 'map .*lablarge.dll:' dll.log | tail -1
+          done
+          python3 - <<'PY'
+          import pathlib
+          for path in pathlib.Path('rootfs.images').iterdir():
+              if path.stat().st_size < 16 << 20: continue
+              with path.open('rb') as f:
+                  f.seek(-4096, 2)
+                  tail = f.read()
+                  if b'lablarge.dll' in tail:
+                      assert tail[6:7] == b'R'
+                      print('cached DLL base', hex(int.from_bytes(tail[8:16], 'little')))
+                      break
+          else:
+              raise RuntimeError('missing DLL cache')
           PY
       - name: Guest tests
         run: |

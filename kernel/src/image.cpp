@@ -511,7 +511,7 @@ u64 new_base(u64 size) {
     return next;
 }
 
-int make_shared_image(const Section& sec, const std::string& name, Origin& o) {
+int make_shared_image(const Section& sec, const std::string& name, Origin& o, u64 placed = 0) {
     const ImageInfo& img = sec.img;
     const u64 size = align_up(img.size_of_image, kPage);
     const bool moves = img.reloc_rva && img.reloc_size;
@@ -525,7 +525,7 @@ int make_shared_image(const Section& sec, const std::string& name, Origin& o) {
     bool ok = lay_out(sec, image, pieces);
     pieces.resize(align_up(pieces.size() * 4, kPage) / 4);
     const u64 behind = pieces.size() * 4, end_of_all = size + behind;
-    o.base = moves && img.wide ? new_base(end_of_all) : img.image_base;
+    o.base = placed ? placed : moves && img.wide ? new_base(end_of_all) : img.image_base;
     if (ok && o.base) settle(image, img, o.base);
     ok = ok && o.base && (fd = mkostemp(temp.data(), O_CLOEXEC)) >= 0 &&
          ftruncate(fd, static_cast<off_t>(end_of_all + kPage)) == 0 &&
@@ -559,10 +559,10 @@ int make_shared_image(const Section& sec, const std::string& name, Origin& o) {
     return fd;
 }
 
-int shared_image(const Section& sec, Origin& o) {
+int shared_image(const Section& sec, Origin& o, bool& build_after_mapping) {
     if (g_images.empty() || sec.img.size_of_image < kPage) return -1;
-    // Large PE32 images are laid out at their preferred base. Each process relocates
-    // its private view, keeping untouched pages file-backed and reclaimable.
+    // Large PE32 images use private views. Relocatable DLLs remember the address
+    // chosen on first use so that the next process need not dirty the code pages.
     if (!sec.img.wide && (!sec.img.x86() || sec.img.size_of_image < (16u << 20) ||
                          sec.img.size_of_image > (384u << 20))) return -1;
     if (!sec.img.wide) {
@@ -571,6 +571,10 @@ int shared_image(const Section& sec, Origin& o) {
     bool installed = false;
     for (auto& d : g_installed) installed |= sec.host_path.compare(0, d.size(), d) == 0;
     if (!installed || !origin_of(sec.fd, sec.host_path, o)) return -1;
+    const bool remember = !sec.img.wide && (sec.img.characteristics & 0x2000) &&
+                          sec.img.reloc_rva && sec.img.reloc_size;
+    // Older readers expect a PE32 cache entry to be at the preferred address.
+    if (remember) o.magic[6] = 'R';
     const std::string name = shared_name(sec.host_path);
     int fd = ::open(name.c_str(), O_RDONLY | O_CLOEXEC);
     if (fd >= 0) {
@@ -589,6 +593,10 @@ int shared_image(const Section& sec, Origin& o) {
             }
         }
         ::close(fd);
+    }
+    if (remember) {
+        build_after_mapping = true;
+        return -1;
     }
     return make_shared_image(sec, name, o);
 }
@@ -675,7 +683,9 @@ void tidy_shared_images() {
         const std::string from(tail + sizeof was, good ? was.path_len : 0);
         int src = good ? ::open(from.c_str(), O_RDONLY | O_CLOEXEC) : -1;
         good = src >= 0 && (shared_name(from, false) == path || shared_name(from, true) == path) &&
-               origin_of(src, from, is) && same_origin(was, is);
+               origin_of(src, from, is);
+        if (good && was.magic[6] == 'R') is.magic[6] = 'R';
+        good = good && same_origin(was, is);
         if (src >= 0) ::close(src);
         if (!good) unlink(path.c_str());
         else {
@@ -710,7 +720,8 @@ static NTSTATUS map_image_impl(const std::shared_ptr<Section>& sec, u64& base, u
     // A 32-bit program that looks into a 64-bit file has to get it where its pointers reach.
     const u64 below = img.wide ? zero_bits : 0;
     Origin o;
-    int layout = shared_image(*sec, o);
+    bool build_after_mapping = false;
+    int layout = shared_image(*sec, o, build_after_mapping);
     if (int fd = layout; fd >= 0 && img.wide) {
         NTSTATUS s = map_shared_image(sec, fd, o.base, base, below);
         ::close(fd);
@@ -753,7 +764,20 @@ static NTSTATUS map_image_impl(const std::shared_ptr<Section>& sec, u64& base, u
         as.unmap_view(at);
         return st::INVALID_IMAGE_FORMAT;
     }
-    settle(gp<u8>(at), img, at);
+    if (layout >= 0 && o.base != img.image_base) {
+        // The normal allocator may have chosen a different address in this process.
+        if (at != o.base) {
+            relocate(gp<u8>(at), img, at - o.base, [](u32) {});
+            write_base(gp<u8>(at), img, at);
+        }
+    } else {
+        settle(gp<u8>(at), img, at);
+    }
+    if (build_after_mapping) {
+        // Re-read from the source, never publish process-private memory.
+        int fd = make_shared_image(*sec, shared_name(sec->host_path), o, at);
+        if (fd >= 0) ::close(fd);
+    }
     // x86 bytes are input to the translator, never host instructions.
     if (!img.x86()) __builtin___clear_cache(gp<char>(at), gp<char>(at + align_up(img.size_of_image, kPage) + behind));
     pieces_ready(at, img, behind);
@@ -807,11 +831,15 @@ static NTSTATUS map_and_prepare(const std::shared_ptr<Section>& sec, u64& base, 
 }
 
 NTSTATUS map_image(const std::shared_ptr<Section>& sec, u64& base, u64 zero_bits) {
-    if (g_verbose < 1 || !log_details()) return map_and_prepare(sec, base, zero_bits);
+    if (g_verbose < 1) return map_and_prepare(sec, base, zero_bits);
+    const bool detail = log_details();
+    if (!detail && (!sec->img.x86() || sec->img.size_of_image < (128u << 20)))
+        return map_and_prepare(sec, base, zero_bits);
     const auto began = std::chrono::steady_clock::now();
     const NTSTATUS status = map_and_prepare(sec, base, zero_bits);
     const auto us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - began).count();
-    logf("[image] map %s: %lld us (0x%x)", sec->host_path.c_str(), static_cast<long long>(us), status);
+    if (detail) logf("[image] map %s: %lld us (0x%x)", sec->host_path.c_str(), static_cast<long long>(us), status);
+    else logf("[layout] PE32 %u bytes: %lld us (0x%x)", sec->img.size_of_image, static_cast<long long>(us), status);
     return status;
 }
 

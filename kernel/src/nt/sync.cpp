@@ -663,7 +663,7 @@ NTSYS(NtDuplicateObject) {
         if (access & ~generic_rights(e.access, kSectionRights) & ~obj->grantable & 0xFFFF) {
             static std::atomic<unsigned> denied{0};
             if (denied.fetch_add(1) < 3)
-                PN_INFO("[section] duplicate denied: requested %x held %x grantable %x", access, e.access, obj->grantable);
+                logf("[section] duplicate denied: requested %x held %x grantable %x", access, e.access, obj->grantable);
             return st::ACCESS_DENIED;
         }
     }

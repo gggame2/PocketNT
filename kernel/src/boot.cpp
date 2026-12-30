@@ -610,6 +610,18 @@ static void install_inherited(const BootSpec& spec) {
 // Gives the command line back, with that in it.
 static std::u16string fewer_processes(const std::u16string& image, const std::u16string& line) {
     const std::u16string name = upcase(image.substr(image.rfind(u'\\') + 1));
+    if (name == u"WXWORKWEB.EXE") {
+        const char* role = line.find(u"--type=renderer") != line.npos ? "renderer" :
+                           line.find(u"--type=gpu-process") != line.npos ? "gpu" :
+                           line.find(u"--type=utility") != line.npos ? "utility" :
+                           line.find(u"--type=") != line.npos ? "other" : "main";
+        logf("[web] role %s", role);
+        // Keep the embedding application's feature and isolation settings.
+        if (line.find(u"--type=") == line.npos && line.find(u"--renderer-process-limit") == line.npos &&
+            line.find(u"--single-argument") == line.npos)
+            return line + u" --renderer-process-limit=3";
+        return line;
+    }
     if ((name != u"MSEDGE.EXE" && name != u"CHROME.EXE") || line.find(u"--type=") != line.npos || line.find(u"able-features") != line.npos ||
         line.find(u"--renderer-process-limit") != line.npos)
         return line;
