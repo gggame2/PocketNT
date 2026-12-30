@@ -162,9 +162,12 @@ jobs:
           cat >probe.c <<'EOF'
           #include <stdio.h>
           volatile unsigned char data[32*1024*1024] = { 17 };
+          volatile unsigned char room[240*1024*1024];
           volatile unsigned char * volatile ptr = data;
           int main(void) {
               if (ptr != data || ptr[0] != 17 || ptr[sizeof(data)-1]) return 1;
+              if (room[sizeof(room)-1]) return 2;
+              room[sizeof(room)-1]=7;
               for (unsigned i=0; i<sizeof(data); i+=4096) ptr[i]=23;
               puts("probe-passed");
               return 0;
@@ -172,11 +175,21 @@ jobs:
           EOF
           zig cc -target x86-windows-gnu -O1 -s probe.c -o rootfs/Windows/perfprobe.exe
           for cache in 0 1 1 1; do
-            POCKETNT_SHARED_IMAGES=$cache timeout 90 ./pocketnt --root rootfs -v --log probe.log perfprobe.exe >out
+            echo "x86 layout cache=$cache"
+            POCKETNT_X86_LAYOUT=$cache timeout 90 ./pocketnt --root rootfs -v --log probe.log 'C:\Windows\perfprobe.exe' >out
             grep probe-passed out
             grep -i 'map .*perfprobe.exe:' probe.log | tail -1
           done
-          grep -al 'perfprobe.exe' rootfs.images/* | head
+          python3 - <<'PY'
+          import pathlib
+          hits = []
+          for path in pathlib.Path('rootfs.images').iterdir():
+              if path.stat().st_size < 256 << 20: continue
+              with path.open('rb') as f:
+                  f.seek(-4096, 2)
+                  if b'perfprobe.exe' in f.read(): hits.append(path)
+          assert len(hits) == 1, hits
+          PY
       - name: Guest tests
         run: |
           sudo prlimit --pid $$ --nice=40  # as Android: a process may take back a lower priority

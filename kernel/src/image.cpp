@@ -564,7 +564,10 @@ int shared_image(const Section& sec, Origin& o) {
     // Large PE32 images are laid out at their preferred base. Each process relocates
     // its private view, keeping untouched pages file-backed and reclaimable.
     if (!sec.img.wide && (!sec.img.x86() || sec.img.size_of_image < (16u << 20) ||
-                         sec.img.size_of_image > (256u << 20))) return -1;
+                         sec.img.size_of_image > (384u << 20))) return -1;
+    if (!sec.img.wide) {
+        if (const char* e = std::getenv("POCKETNT_X86_LAYOUT"); e && *e == '0') return -1;
+    }
     bool installed = false;
     for (auto& d : g_installed) installed |= sec.host_path.compare(0, d.size(), d) == 0;
     if (!installed || !origin_of(sec.fd, sec.host_path, o)) return -1;
