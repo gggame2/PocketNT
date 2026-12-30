@@ -75,7 +75,13 @@ jobs:
           keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android \
             -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 365 -dname "CN=Android Debug"
       - name: Build
-        run: ./scripts/build_apk.sh
+        run: |
+          POCKETNT_APP_ID=com.pocketnt.lab667 ./scripts/build_apk.sh
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          "$bt/apksigner" verify --verbose build-apk/PocketNT.apk
+          "$bt/aapt2" dump badging build-apk/PocketNT.apk >badging.txt
+          grep "^package: name='com.pocketnt.lab667'" badging.txt
+          sha256sum build-apk/PocketNT.apk build/android/pocketnt
       - uses: actions/upload-artifact@v4
         with:
           name: PocketNT-debug
