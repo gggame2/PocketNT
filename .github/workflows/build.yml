@@ -7,26 +7,10 @@ jobs:
   apps:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 36
-    strategy:
-      fail-fast: false
-      matrix:
-        app: [wecom, wps]
-    env:
-      APP: ${{ matrix.app }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Fetch official installer
-        run: |
-          if [ "$APP" = wecom ]; then
-            curl -fsSL --retry 3 --max-time 300 -o wecom.exe https://dldir1.qq.com/wework/work_weixin/WeCom_5.0.13.6005.exe
-            test "$(stat -c%s wecom.exe)" = 659236832
-            pip install --break-system-packages opencv-python-headless
-          else
-            curl -fsSL --retry 3 --max-time 300 -A Mozilla/5.0 -o wps.exe https://pc-package.wpscdn.cn/wps/download/wps_arm64_beta20.3102.exe
-          fi
-          sha256sum *.exe
       - name: Make the computer more like a phone
         run: |
           uname -a
@@ -73,10 +57,10 @@ jobs:
       - name: It starts
         run: cd pnt && timeout 120 ./pocketnt --root rootfs cmd.exe /c ver
       - name: Controlled GUI sessions
-        run: bash scripts/cloud-apps.sh
+        run: bash scripts/check-explorer.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: observations-${{ matrix.app }}
+          name: explorer
           path: pnt/results/
           retention-days: 1
