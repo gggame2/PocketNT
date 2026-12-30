@@ -46,6 +46,7 @@ struct File : Object {
     std::shared_ptr<PipeInstance> pipe;  // the server end of a named pipe instance
     bool messages = false;               // a pipe that keeps messages apart
     bool read_messages = false;          // ... and shows it to who reads from this end
+    bool pipe_nowait = false;            // completion mode of this end, independent of synchronous I/O
     std::string rest;                    // of a message that did not fit
 
     std::shared_ptr<Endpoint> sock;      // nt/afd.cpp

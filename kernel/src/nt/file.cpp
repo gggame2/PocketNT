@@ -860,7 +860,9 @@ NTSYS(NtSetInformationFile) {
         }
         case 23:  // FilePipeInformation {ReadMode, CompletionMode} (SetNamedPipeHandleState)
             if (f->dev != Device::Pipe) return st::INVALID_PARAMETER;
-            if (*gp<u32>(buf) && !f->messages) return st::INVALID_PARAMETER;
+            if (c.arg32(3) < 8) return st::INFO_LENGTH_MISMATCH;
+            if (gp<u32>(buf)[0] > u32(f->messages) || gp<u32>(buf)[1] > 1) return st::INVALID_PARAMETER;
+            f->pipe_nowait = gp<u32>(buf)[1] != 0;
             f->read_messages = *gp<u32>(buf) != 0;
             break;
         case 14: {  // FilePositionInformation

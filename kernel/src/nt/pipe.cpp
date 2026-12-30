@@ -526,6 +526,7 @@ NTSYS(NtCreateNamedPipeFile) {
     else if (up.compare(0, 9, u"\\??\\PIPE\\") == 0) name = path.substr(9);
     else return st::OBJECT_NAME_INVALID;
 
+    if (c.arg32(9) > 1) return st::INVALID_PARAMETER;
     bool messages = c.arg32(7) & 1;
     auto inst = std::make_shared<PipeInstance>();
     inst->messages = messages;
@@ -570,6 +571,7 @@ NTSYS(NtCreateNamedPipeFile) {
     }
     auto f = pipe_file(fd, name, c.arg32(6), messages);
     f->read_messages = c.arg32(8) & 1;
+    f->pipe_nowait = c.arg32(9) != 0;
     f->pipe = inst;
     f->access = c.arg32(1);
     u64 attrs = c.arg(2);
@@ -623,7 +625,7 @@ std::u16string pipe_name(const File& f) {
 std::string pipe_encode(const File& f, int& channel) {
     channel = -1;
     if (!f.sock) return "";
-    char head[3] = {'p', static_cast<char>('0' + f.messages), static_cast<char>('0' + f.read_messages)};
+    char head[3] = {'p', static_cast<char>('0' + f.messages), static_cast<char>('0' + f.read_messages + 2 * f.pipe_nowait)};
     // A server's end: which instance it is, and whether a client is there.
     std::string server = "-";
     if (f.pipe) {
@@ -659,7 +661,8 @@ void pipe_decode(File& f, const std::string& s) {
     }
     attach_endpoint(f, f.fd);
     f.messages = s[1] == '1';
-    f.read_messages = s[2] == '1';
+    f.read_messages = (s[2] - '0') & 1;
+    f.pipe_nowait = (s[2] - '0') & 2;
     if (end == std::string::npos) return;
     const size_t name = end + 1;
     end = s.find('\n', name);
@@ -674,7 +677,7 @@ bool pipe_file_info(File* f, u32 cls, u64 buf, u32 len, u32& written, NTSTATUS& 
             written = 8;
             if (len < 8) return s = st::INFO_LENGTH_MISMATCH, true;
             gp<u32>(buf)[0] = f->read_messages;
-            gp<u32>(buf)[1] = 0;
+            gp<u32>(buf)[1] = f->pipe_nowait;
             return s = st::SUCCESS, true;
         }
         case 24: {  // FilePipeLocalInformation
@@ -804,6 +807,7 @@ NTSTATUS pipe_fsctl(Call& c, const std::shared_ptr<File>& file, u32 code, u64 in
                 }
             }
             if (accept_client(f)) return PIPE_CONNECTED;
+            if (f.pipe_nowait) return PIPE_LISTENING;
             completed = true;
             if (f.synchronous()) {
                 while (!accept_client(f)) wait_ready(f.fd, POLLIN);
