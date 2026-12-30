@@ -1846,6 +1846,7 @@ static NTSTATUS map_view(Call& c, u64 sh, u64 ph, u64 base_ptr, u64 zero_bits, u
     s = AddressSpace::get().map_view(base, size, MEM_MAPPED | (type & MEM_REPLACE_PLACEHOLDER), prot, sec->fd, sec->fd_base + aligned_off, shared, sec, zero_bits, committed);
     if (!nt_success(s)) return s;
     *gp<u64>(base_ptr) = base;
+    if (committed) PN_INFO("[reserve] section=%p base=%llx offset=%llx size=%llx commit=%llx prot=%x", (void*)sec.get(), (unsigned long long)base, (unsigned long long)aligned_off, (unsigned long long)size, (unsigned long long)committed, prot);
     if (size_ptr) *gp<u64>(size_ptr) = align_up(size, kPage);
     if (offset_ptr) *gp<u64>(offset_ptr) = aligned_off;
     (void)c;
@@ -1872,6 +1873,7 @@ NTSYS(NtExtendSection) {  // handle, size (in and out)
     struct stat sb;
     if (fstat(sec->fd, &sb) != 0) return errno_status(errno);
     if (size > static_cast<u64>(sb.st_size) && ftruncate(sec->fd, size) != 0) return st::SECTION_NOT_EXTENDED;
+    PN_INFO("[extend] section=%p old=%llx file=%llx requested=%llx", (void*)sec.get(), (unsigned long long)sec->size, (unsigned long long)sb.st_size, (unsigned long long)size);
     sec->size = std::max(sec->size, size);
     *gp<u64>(c.arg(1)) = sec->size;
     return st::SUCCESS;

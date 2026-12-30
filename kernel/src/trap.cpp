@@ -561,8 +561,8 @@ static void on_fault(int sig, siginfo_t* si, void* ucv) {
             if (g_verbose >= 1) {
                 MemInfo m;
                 if (kind != 8 && AddressSpace::get().query(addr & ~0xFFFull, m))
-                    logf("[exception]   there: %s from %llx, %llx bytes, protection %x, of %llx", m.State == MEM_COMMIT ? "memory" : m.State == MEM_RESERVE ? "reserved" : "nothing",
-                         (unsigned long long)m.BaseAddress, (unsigned long long)m.RegionSize, m.Protect, (unsigned long long)m.AllocationBase);
+                    logf("[exception]   there: %s from %llx, %llx bytes, protection %x, of %llx type %x initial %x", m.State == MEM_COMMIT ? "memory" : m.State == MEM_RESERVE ? "reserved" : "nothing",
+                         (unsigned long long)m.BaseAddress, (unsigned long long)m.RegionSize, m.Protect, (unsigned long long)m.AllocationBase, m.Type, m.AllocationProtect);
             }
             if (g_verbose >= 2) dump_state(uc, addr);
             break;
