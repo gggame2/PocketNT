@@ -13,6 +13,14 @@ session() {
         sleep 5
         echo 'd 0' >>input
         if [[ -s screen.bmp && ( $t == 15 || $t == 45 || $t == 90 ) ]]; then cp screen.bmp "results/$name-$t.bmp"; fi
+        if [[ $name == after && $t == 30 ]]; then
+            printf 'm 805 393 1\nm 805 393 0\n' >>input
+        fi
+        if [[ $name == edit && $t == 35 ]]; then
+            printf 'k 17 1\nk 35 1\nk 35 0\nk 17 0\nt CloudEdit667\n' >>input
+            sleep 1
+            printf 'k 17 1\nk 83 1\nk 83 0\nk 17 0\n' >>input
+        fi
         kill -0 "$pid" 2>/dev/null || break
     done
     wait "$pid" || echo "exit $?"
@@ -23,16 +31,25 @@ session() {
 }
 if echo '075d048873855bf2f7dba0cd5741e79e12fde633854c76a1b212a5d2f550b828  ../wps.exe' | sha256sum -c; then
     mv ../wps.exe rootfs/setupwps.exe
-    session setup 150 ./pocketnt 'C:\setupwps.exe' /S
+    session setup 150 ../updated/pocketnt 'C:\setupwps.exe' /S
     exe=$(find rootfs -iname wps.exe -print -quit)
     if test -n "$exe"; then
         path=$(echo "$exe" | sed 's|^rootfs|C:|;s|/|\\|g')
-        session writer 90 ./pocketnt "$path"
-        session writer2 60 ./pocketnt "$path"
+        session writer 90 ../updated/pocketnt "$path"
+        echo '{\rtf1\ansi PocketNT667}' >rootfs/sample.rtf
+        session edit 65 ../updated/pocketnt "$path" 'C:\sample.rtf'
+        if grep -aq CloudEdit667 rootfs/sample.rtf; then echo saved >results/edit-status; else echo unconfirmed >results/edit-status; fi
+        session reopen 50 ../updated/pocketnt "$path" 'C:\sample.rtf'
+        et=$(find rootfs -iname et.exe -print -quit)
+        if test -n "$et"; then
+            echo 'PocketNT,667' >rootfs/sample.csv
+            et=$(echo "$et" | sed 's|^rootfs|C:|;s|/|\\|g')
+            session sheet 60 ../updated/pocketnt "$et" 'C:\sample.csv'
+        fi
     fi
 fi
 if [[ $(stat -c%s ../wecom.exe) == 659236832 ]]; then
     mv ../wecom.exe rootfs/WeCom_5.0.13.6005.exe
-    session before 55 ./pocketnt 'C:\WeCom_5.0.13.6005.exe'
-    session after 95 ../fixed/pocketnt 'C:\WeCom_5.0.13.6005.exe'
+
+    session after 60 ../fixed/pocketnt 'C:\WeCom_5.0.13.6005.exe'
 fi

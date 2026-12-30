@@ -20,7 +20,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: kernel
-          run-id: 52718978498
+          run-id: 52723573917
           github-token: ${{ github.token }}
           path: fixed
       - name: Fetch installers
@@ -55,6 +55,22 @@ jobs:
           df -h .
       - name: It starts
         run: cd pnt && timeout 120 ./pocketnt --root rootfs cmd.exe /c ver
+      - name: Wait for the view fix
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in {1..40}; do
+            if gh api repos/gggame2/PocketNT/actions/runs/52726253179/artifacts --jq '.artifacts[].name' | grep -qx kernel; then exit 0; fi
+            sleep 15
+          done
+          exit 1
+      - uses: actions/download-artifact@v4
+        with:
+          name: kernel
+          run-id: 52726253179
+          github-token: ${{ github.token }}
+          path: updated
+      - run: chmod +x updated/pocketnt && sha256sum updated/pocketnt fixed/pocketnt
       - name: Controlled GUI sessions
         run: bash scripts/cloud-apps.sh
       - uses: actions/upload-artifact@v4
