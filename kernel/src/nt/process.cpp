@@ -760,6 +760,7 @@ NTSYS(NtTerminateProcess) {
     }
     if (auto rp = remote_process(h)) {
         if (rp->stand_in) return st::ACCESS_DENIED;
+        if (status >= 0xC0000000u) logf("[process] termination request target host %d status 0x%x", int(rp->host_pid), status);
         win32k::UserGuard user;
         std::lock_guard lk(wait_mutex());
         if (rp->exit_status == st::PENDING) {

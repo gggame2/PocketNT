@@ -76,11 +76,11 @@ jobs:
             -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 365 -dname "CN=Android Debug"
       - name: Build
         run: |
-          POCKETNT_APP_ID=com.pocketnt.lab667 ./scripts/build_apk.sh
+          POCKETNT_APP_ID=com.pocketnt.perflab ./scripts/build_apk.sh
           bt="$ANDROID_HOME/build-tools/36.0.0"
           "$bt/apksigner" verify --verbose build-apk/PocketNT.apk
           "$bt/aapt2" dump badging build-apk/PocketNT.apk >badging.txt
-          grep "^package: name='com.pocketnt.lab667'" badging.txt
+          grep "^package: name='com.pocketnt.perflab'" badging.txt
           sha256sum build-apk/PocketNT.apk build/android/pocketnt
       - uses: actions/upload-artifact@v4
         with:
@@ -156,6 +156,27 @@ jobs:
           df -h .
       - name: It starts
         run: cd pnt && timeout 120 ./pocketnt --root rootfs cmd.exe /c ver
+      - name: Repeated 32-bit image mappings
+        run: |
+          cd pnt
+          cat >probe.c <<'EOF'
+          #include <stdio.h>
+          volatile unsigned char data[32*1024*1024] = { 17 };
+          volatile unsigned char * volatile ptr = data;
+          int main(void) {
+              if (ptr != data || ptr[0] != 17 || ptr[sizeof(data)-1]) return 1;
+              for (unsigned i=0; i<sizeof(data); i+=4096) ptr[i]=23;
+              puts("probe-passed");
+              return 0;
+          }
+          EOF
+          zig cc -target x86-windows-gnu -O1 -s probe.c -o rootfs/Windows/perfprobe.exe
+          for cache in 0 1 1 1; do
+            POCKETNT_SHARED_IMAGES=$cache timeout 90 ./pocketnt --root rootfs -v --log probe.log perfprobe.exe >out
+            grep probe-passed out
+            grep -i 'map .*perfprobe.exe:' probe.log | tail -1
+          done
+          grep -al 'perfprobe.exe' rootfs.images/* | head
       - name: Guest tests
         run: |
           sudo prlimit --pid $$ --nice=40  # as Android: a process may take back a lower priority

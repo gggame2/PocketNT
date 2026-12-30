@@ -645,10 +645,17 @@ NTSYS(NtUserUpdateLayeredWindow) {
         const i32 fx = c.arg(5) ? gp<i32>(c.arg(5))[0] : 0, fy = c.arg(5) ? gp<i32>(c.arg(5))[1] : 0;
         const Rect part = on_surface(*src, Rect{fx, fy, fx + cx, fy + cy});
         const i32 sx = part.left, sy = part.top;
-        for (i32 j = 0; j < std::min(cy, w->surf_h); ++j)
-            for (i32 i = 0; i < std::min(cx, w->surf_w); ++i)
-                if (sx + i >= 0 && sx + i < src->surface->width && sy + j >= 0 && sy + j < src->surface->height)
-                    w->surf[size_t(j) * w->surf_w + i] = src->surface->row(sy + j)[sx + i];
+        // Clip once. DIBs may be bottom-up, so still ask the bitmap for each row.
+        const i64 left = std::max<i64>(0, -i64(sx)), top = std::max<i64>(0, -i64(sy));
+        const i64 right = std::min<i64>(std::min(cx, w->surf_w), i64(src->surface->width) - sx);
+        const i64 bottom = std::min<i64>(std::min(cy, w->surf_h), i64(src->surface->height) - sy);
+        if (left < right) {
+            for (i64 j = top; j < bottom; ++j) {
+                auto* dst = w->surf + size_t(j) * w->surf_w + left;
+                auto* from = src->surface->row(i32(sy + j)) + (sx + left);
+                std::memmove(dst, from, size_t(right - left) * sizeof(u32));
+            }
+        }
     }
     if (!w->own_picture) w->own_picture = true, ++layout_generation();  // its DCs draw no more
     u32 fl = c.arg32(8);

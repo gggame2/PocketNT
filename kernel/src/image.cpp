@@ -525,7 +525,7 @@ int make_shared_image(const Section& sec, const std::string& name, Origin& o) {
     bool ok = lay_out(sec, image, pieces);
     pieces.resize(align_up(pieces.size() * 4, kPage) / 4);
     const u64 behind = pieces.size() * 4, end_of_all = size + behind;
-    o.base = moves ? new_base(end_of_all) : img.image_base;
+    o.base = moves && img.wide ? new_base(end_of_all) : img.image_base;
     if (ok && o.base) settle(image, img, o.base);
     ok = ok && o.base && (fd = mkostemp(temp.data(), O_CLOEXEC)) >= 0 &&
          ftruncate(fd, static_cast<off_t>(end_of_all + kPage)) == 0 &&
@@ -560,7 +560,11 @@ int make_shared_image(const Section& sec, const std::string& name, Origin& o) {
 }
 
 int shared_image(const Section& sec, Origin& o) {
-    if (g_images.empty() || !sec.img.wide || sec.img.size_of_image < kPage) return -1;
+    if (g_images.empty() || sec.img.size_of_image < kPage) return -1;
+    // Large PE32 images are laid out at their preferred base. Each process relocates
+    // its private view, keeping untouched pages file-backed and reclaimable.
+    if (!sec.img.wide && (!sec.img.x86() || sec.img.size_of_image < (16u << 20) ||
+                         sec.img.size_of_image > (256u << 20))) return -1;
     bool installed = false;
     for (auto& d : g_installed) installed |= sec.host_path.compare(0, d.size(), d) == 0;
     if (!installed || !origin_of(sec.fd, sec.host_path, o)) return -1;
@@ -703,7 +707,8 @@ static NTSTATUS map_image_impl(const std::shared_ptr<Section>& sec, u64& base, u
     // A 32-bit program that looks into a 64-bit file has to get it where its pointers reach.
     const u64 below = img.wide ? zero_bits : 0;
     Origin o;
-    if (int fd = shared_image(*sec, o); fd >= 0) {
+    int layout = shared_image(*sec, o);
+    if (int fd = layout; fd >= 0 && img.wide) {
         NTSTATUS s = map_shared_image(sec, fd, o.base, base, below);
         ::close(fd);
         return s;
@@ -718,26 +723,36 @@ static NTSTATUS map_image_impl(const std::shared_ptr<Section>& sec, u64& base, u
     }
     const u64 behind = align_up(pieces.size() * 4, kPage);
     u64 at = base ? base : img.image_base;
-    NTSTATUS s = !base && below && at + img.size_of_image > below
-                     ? st::CONFLICTING_ADDRESSES
-                     : as.map_view(at, img.size_of_image, MEM_IMAGE, PAGE_READWRITE, -1, 0, false, sec, 0, 0, behind);
+    // Keep the original PE32 address selection and protections, including on cache misses.
+    auto map = [&](u64 limit) {
+        NTSTATUS result = as.map_view(at, img.size_of_image, MEM_IMAGE, PAGE_READWRITE, layout, 0, false, sec, limit, 0, behind);
+        if (layout >= 0 && !nt_success(result) && result != st::CONFLICTING_ADDRESSES) {
+            ::close(layout);
+            layout = -1;
+            result = as.map_view(at, img.size_of_image, MEM_IMAGE, PAGE_READWRITE, -1, 0, false, sec, limit, 0, behind);
+        }
+        return result;
+    };
+    NTSTATUS s = !base && below && at + img.size_of_image > below ? st::CONFLICTING_ADDRESSES : map(0);
     if (!nt_success(s)) {
-        if (base) return s;  // caller asked for a fixed address
-        if (!img.reloc_rva && !(img.dll_characteristics & 0x40)) return st::CONFLICTING_ADDRESSES;
-        at = 0;
-        s = as.map_view(at, img.size_of_image, MEM_IMAGE, PAGE_READWRITE, -1, 0, false, sec, img.x86() ? 0x7FFFFFFF : img.wide ? below : 0xFFFFFFFF, 0, behind);
-        if (!nt_success(s)) return s;
+        if (!base && (img.reloc_rva || (img.dll_characteristics & 0x40))) {
+            at = 0;
+            s = map(img.x86() ? 0x7FFFFFFF : img.wide ? below : 0xFFFFFFFF);
+        } else if (!base) s = st::CONFLICTING_ADDRESSES;
     }
+    if (layout >= 0) ::close(layout);
+    if (!nt_success(s)) return s;
     if (apart) {
         std::memcpy(gp<void>(at), apart.get(), img.size_of_image);
         if (behind) std::memcpy(gp<u8>(at) + align_up(img.size_of_image, kPage), pieces.data(), pieces.size() * 4);
         apart.reset();
-    } else if (!lay_out(*sec, gp<u8>(at), pieces)) {
+    } else if (layout < 0 && !lay_out(*sec, gp<u8>(at), pieces)) {
         as.unmap_view(at);
         return st::INVALID_IMAGE_FORMAT;
     }
     settle(gp<u8>(at), img, at);
-    __builtin___clear_cache(gp<char>(at), gp<char>(at + align_up(img.size_of_image, kPage) + behind));
+    // x86 bytes are input to the translator, never host instructions.
+    if (!img.x86()) __builtin___clear_cache(gp<char>(at), gp<char>(at + align_up(img.size_of_image, kPage) + behind));
     pieces_ready(at, img, behind);
     // Page protections: headers read-only, then each section.
     u64 hb = at, hs = align_up(img.size_of_headers, kPage);
