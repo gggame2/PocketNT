@@ -35,6 +35,6 @@ jobs:
           edition=$(pnt/pntsetup list windows.esd | awk -F'\t' '$2 == "Professional" && $5 == "12" && $7 == "Client" { print $1; exit }')
           pnt/pntsetup install windows.esd "$edition" pnt/rootfs | tail -1
           rm windows.esd
-          zig cc -target aarch64-windows-gnu -Os -fno-stack-protector -nostdlib scripts/section667.c -lkernel32 -luser32 -Wl,--subsystem,console -o pnt/rootfs/section667.exe
+          zig cc -target aarch64-windows-gnu -Os scripts/section667.c -lkernel32 -luser32 -Wl,--subsystem,console -o pnt/rootfs/section667.exe
           cd pnt
           timeout 60 ./pocketnt --root rootfs -v 'C:\section667.exe'

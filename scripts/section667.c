@@ -1,5 +1,5 @@
 #include <windows.h>
-unsigned long _tls_index;
+
 typedef LONG (NTAPI *Map)(HANDLE,HANDLE,PVOID*,ULONG_PTR,SIZE_T,PLARGE_INTEGER,PSIZE_T,ULONG,ULONG,ULONG);
 typedef LONG (NTAPI *Extend)(HANDLE,PLARGE_INTEGER);
 static void report(char* fmt,...){
@@ -11,7 +11,7 @@ static void query(char *p){
     VirtualQuery(p,&m,sizeof(m));
     report("state=%x prot=%x type=%x size=%x allocprot=%x\n",m.State,m.Protect,m.Type,(DWORD)m.RegionSize,m.AllocationProtect);
 }
-void mainCRTStartup(void){
+int main(void){
  HMODULE nt=GetModuleHandleA("ntdll.dll");
  Map map=(Map)GetProcAddress(nt,"NtMapViewOfSection");
  Extend extend=(Extend)GetProcAddress(nt,"NtExtendSection");
@@ -29,6 +29,6 @@ void mainCRTStartup(void){
  MEMORY_BASIC_INFORMATION m;VirtualQuery(p+0x3010,&m,sizeof(m));if(status>=0 && m.State==MEM_COMMIT){p[0x3010]=42;report("read %d\n",*(volatile char*)(p+0x3010));}
  ExitProcess(0);
 }
-void wWinMainCRTStartup(void){mainCRTStartup();}
+
 
 
