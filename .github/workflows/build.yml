@@ -110,6 +110,7 @@ jobs:
         run: |
           sed -i -E 's/android:versionCode="[0-9]+"/android:versionCode="63038451"/' app/AndroidManifest.xml
           sed -i '/name="app_name"/s/>PocketNT</>PocketNT PerfLab</' app/res/values/strings.xml
+          sed -i 's/PocketNT dev/PocketNT PerfLab/' scripts/build_apk.sh
           POCKETNT_APP_ID=com.pocketnt.perflab ./scripts/build_apk.sh
       - name: Verify PerfLab package before local signing
         run: |
