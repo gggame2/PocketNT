@@ -119,6 +119,15 @@ jobs:
             build/android/pocketnt
             build/android/pntsetup
           retention-days: 3
+      - name: Build the PE32 protection diagnostic
+        run: |
+          zig c++ -target x86-windows-gnu -O1 tests/lab/wecom_image_protect.cpp -o image-protect.exe
+          python3 tests/lab/mark_image_shared.py image-protect.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pe32-image-probe
+          path: image-protect.exe
+          retention-days: 3
       - name: The kernel for x64
         run: CPU=x64 ./scripts/build_kernel.sh
       - uses: actions/upload-artifact@v4
@@ -141,6 +150,23 @@ jobs:
           name: PocketNT-linux-arm64
           path: build/PocketNT-*-linux-arm64.tar.gz
 
+  native-image-probe:
+    needs: apk
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pe32-image-probe
+      - name: Native Windows PE32 protection
+        shell: pwsh
+        run: |
+          & .\image-protect.exe
+          exit $LASTEXITCODE
   site:
     needs: checks
     if: ${{ needs.checks.outputs.site == 'true' }}
@@ -231,6 +257,17 @@ jobs:
           df -h .
       - name: It starts
         run: cd pnt && timeout 120 ./pocketnt --root rootfs cmd.exe /c ver
+      - uses: actions/download-artifact@v4
+        with:
+          name: pe32-image-probe
+          path: pe32-probe
+      - name: PocketNT PE32 protection diagnostic
+        continue-on-error: true
+        run: |
+          mkdir -p pnt/rootfs/t
+          cp pe32-probe/image-protect.exe pnt/rootfs/t/
+          cd pnt
+          timeout 120 ./pocketnt --root rootfs 'C:\t\image-protect.exe'
       - name: Guest tests
         run: |
           sudo prlimit --pid $$ --nice=40  # as Android: a process may take back a lower priority

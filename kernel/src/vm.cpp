@@ -600,7 +600,7 @@ bool AddressSpace::make_private(u64 start, u64 end) {
     return true;
 }
 
-NTSTATUS AddressSpace::protect(u64& base, u64& size, u32 prot, u32& old_prot) {
+NTSTATUS AddressSpace::protect(u64& base, u64& size, u32 prot, u32& old_prot, bool image_cow) {
     prot = without_targets(prot);
     if (!valid_protection(prot)) return st::INVALID_PAGE_PROTECTION;
     std::lock_guard lk(mu_);
@@ -621,6 +621,15 @@ NTSTATUS AddressSpace::protect(u64& base, u64& size, u32 prot, u32& old_prot) {
         !(errno == EACCES && host & PROT_EXEC && allocs_.at(ab).type == MEM_IMAGE && detach_from_file(start, end, host)))
         return st::INVALID_PAGE_PROTECTION;
     apply(start, end, MEM_COMMIT, prot);
+    // Avoid altering the protection of unrelated mapped views or code. The
+    // Linux protection of these image data pages is initially read-only.
+    if ((prot & 0xFF) == PAGE_WRITECOPY) {
+        for (auto j = regions_.lower_bound(start); j != regions_.end() && j->first < end; ++j) {
+            if (image_cow) { j->second.image_cow = true; has_image_cow_ = true; }
+            if (j->second.image_cow && mprotect(reinterpret_cast<void*>(j->first), j->second.end - j->first, host & ~PROT_WRITE) != 0)
+                return st::INVALID_PAGE_PROTECTION;
+        }
+    }
     if (prot & (PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY))
         for (auto j = regions_.lower_bound(start); j != regions_.end() && j->first < end; ++j) j->second.changed = true;
     base = start;
@@ -867,9 +876,41 @@ bool AddressSpace::allowed_since(u64 addr, int access) {
     const u64 page = align_down(addr, kPage);
     auto it = regions_.upper_bound(page);
     if (it == regions_.begin() || (--it)->second.end <= page || it->second.state != MEM_COMMIT) return false;
-    const int host = host_prot(it->second.prot);
+    int host = host_prot(it->second.prot);
+    if (it->second.image_cow && (it->second.prot & 0xFF) == PAGE_WRITECOPY && !(it->second.prot & PAGE_GUARD)) {
+        if (access == PROT_WRITE) {
+            const u32 prot = (it->second.prot & ~0xFFu) | PAGE_READWRITE;
+            if (!protect_page(page, host, false)) return false;
+            apply(page, page + kPage, MEM_COMMIT, prot);
+            return true;
+        }
+        host &= ~PROT_WRITE;
+    }
     // Set once more, so that it cannot be stopped here for ever.
     return host & access && protect_page(page, host, clean_.count(page));
+}
+
+void AddressSpace::open_image_cow(u64 addr, u64 len) {
+    if (!has_image_cow_ || !len || addr > ~0ull - len) return;
+    const u64 start = align_down(addr, kPage), end = align_up(addr + len, kPage);
+    std::lock_guard lk(mu_);
+    for (u64 page = start; page < end;) {
+        auto it = regions_.upper_bound(page);
+        if (it == regions_.begin() || std::prev(it)->second.end <= page) {
+            if (it == regions_.end()) break;
+            page = it->first;
+            continue;
+        }
+        --it;
+        const u64 next = std::min(end, it->second.end);
+        if (it->second.state == MEM_COMMIT && it->second.image_cow && (it->second.prot & 0xFF) == PAGE_WRITECOPY &&
+            !(it->second.prot & PAGE_GUARD)) {
+            const u32 prot = (it->second.prot & ~0xFFu) | PAGE_READWRITE;
+            if (mprotect(reinterpret_cast<void*>(page), next - page, host_prot(prot)) == 0)
+                apply(page, next, MEM_COMMIT, prot);
+        }
+        page = next;
+    }
 }
 
 bool AddressSpace::clear_guard(u64 addr) {
@@ -880,7 +921,9 @@ bool AddressSpace::clear_guard(u64 addr) {
     --it;
     if (it->second.end <= page || it->second.state != MEM_COMMIT || !(it->second.prot & PAGE_GUARD)) return false;
     u32 prot = it->second.prot & ~PAGE_GUARD;
-    mprotect(reinterpret_cast<void*>(page), kPage, host_prot(prot));
+    int host = host_prot(prot);
+    if (it->second.image_cow && (prot & 0xFF) == PAGE_WRITECOPY) host &= ~PROT_WRITE;
+    mprotect(reinterpret_cast<void*>(page), kPage, host);
     apply(page, page + kPage, MEM_COMMIT, prot);
     return true;
 }
