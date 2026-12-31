@@ -1,5 +1,5 @@
 name: PocketNT PerfLab
-run-name: PerfLab cb1a4507dbac272347ffcef9f1b55ee8e077c95d 62994110
+run-name: PerfLab e3bc04aca905eea0e8aa228b5cfa5eb488e2c851 63017122
 on:
   push:
     branches: [perflab-builder]
@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: everettjf/PocketNT
-          ref: 'cb1a4507dbac272347ffcef9f1b55ee8e077c95d'
+          ref: 'e3bc04aca905eea0e8aa228b5cfa5eb488e2c851'
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -30,21 +30,21 @@ jobs:
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
       - name: Build PerfLab
         run: |
-          test "$(git rev-parse HEAD)" = cb1a4507dbac272347ffcef9f1b55ee8e077c95d
+          test "$(git rev-parse HEAD)" = e3bc04aca905eea0e8aa228b5cfa5eb488e2c851
           mkdir -p ~/.android
           keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android \
             -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 365 -dname "CN=Android Debug"
-          sed -i -E 's/android:versionCode="[0-9]+"/android:versionCode="62994110"/' app/AndroidManifest.xml
+          sed -i -E 's/android:versionCode="[0-9]+"/android:versionCode="63017122"/' app/AndroidManifest.xml
           sed -i '/name="app_name"/s/>PocketNT</>PocketNT PerfLab</' app/res/values/strings.xml
           POCKETNT_APP_ID=com.pocketnt.perflab ./scripts/build_apk.sh
           bt="$ANDROID_HOME/build-tools/36.0.0"
           "$bt/apksigner" verify build-apk/PocketNT.apk
           "$bt/aapt2" dump badging build-apk/PocketNT.apk > badging.txt
-          grep -F "package: name='com.pocketnt.perflab' versionCode='62994110'" badging.txt
+          grep -F "package: name='com.pocketnt.perflab' versionCode='63017122'" badging.txt
           grep -F "application-label:'PocketNT PerfLab'" badging.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: PerfLab-cb1a4507dbac272347ffcef9f1b55ee8e077c95d-62994110
+          name: PerfLab-e3bc04aca905eea0e8aa228b5cfa5eb488e2c851-63017122
           path: build-apk/PocketNT.apk
           if-no-files-found: error
           retention-days: 7
