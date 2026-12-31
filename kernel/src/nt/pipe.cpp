@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "../file.hpp"
+#include "../vm.hpp"
 #include "../log.hpp"
 #include "../syscall.hpp"
 #include "../thread.hpp"
@@ -910,6 +911,20 @@ constexpr u32 FSCTL_PIPE_DISCONNECT = 0x110004, FSCTL_PIPE_LISTEN = 0x110008,
               FSCTL_PIPE_IMPERSONATE = 0x11001C, FSCTL_PIPE_GET_PIPE_ATTRIBUTE = 0x110028,
               FSCTL_PIPE_GET_CONNECTION_ATTRIBUTE = 0x110030;
 
+// PerfLab: Crashpad's packed Windows registration v1 (registration_protocol_win_structs.h).
+// Only the renderer's own exception metadata is needed; leave both messages untouched.
+std::atomic<u32> web_crash_info{0};
+static void observe_registration(u64 in, u32 bytes, u32 reply) {
+    if (bytes != 36 || reply != 12 || process().command_line.find(u"--type=renderer") == std::u16string::npos ||
+        !upcase(process().image_path).ends_with(u"WXWORKWEB.EXE")) return;
+    if (!AddressSpace::get().readable(in, bytes)) return;
+    u32 head[5];
+    std::memcpy(head, gp<void>(in), sizeof head);
+    if (head[0] || head[1] != 1 || head[2] != process().pid || !head[3] || head[4]) return;
+    web_crash_info.store(head[3]);
+    logf("[doc] renderer registered");
+}
+
 NTSTATUS pipe_fsctl(Call& c, const std::shared_ptr<File>& file, u32 code, u64 in, u32 in_len, u64 out, u32 out_len, u64& info,
                     bool& completed) {
     File& f = *file;
@@ -966,6 +981,7 @@ NTSTATUS pipe_fsctl(Call& c, const std::shared_ptr<File>& file, u32 code, u64 in
             return st::SUCCESS;
         }
         case FSCTL_PIPE_TRANSCEIVE: {  // a message there, one back
+            observe_registration(in, in_len, out_len);
             if (f.pipe)
                 if (NTSTATUS s = not_connected(f)) return s;
             u64 sent = 0;

@@ -6,6 +6,9 @@
 #include <string_view>
 
 #include "../boot.hpp"
+#include "../image.hpp"
+#include <sys/uio.h>
+#include <atomic>
 #include "../ke.hpp"
 #include "../log.hpp"
 #include "../syscall.hpp"
@@ -238,7 +241,35 @@ static NTSTATUS event_op(Call& c, int op, bool tells = true) {  // 0 set, 1 rese
     return st::SUCCESS;
 }
 
-NTSYS(NtSetEvent) { return event_op(c, 0); }
+extern std::atomic<u32> web_crash_info;
+static void report_renderer_fault(u32 info, u64 tid) {
+    // Copy only fixed-size Win32 metadata, and tolerate stale client pointers.
+    auto read_words = [](u32 address, void* into, size_t size) {
+        if (!address || u64(address) + size > 0x100000000ull) return false;
+        iovec local{into, size}, source{gp<void>(address), size};
+        return process_vm_readv(getpid(), &local, 1, &source, 1, 0) == ssize_t(size);
+    };
+    u32 state[3], record, fault[5];
+    if (!read_words(info, state, sizeof state) || !state[0] || state[1] || state[2] != tid ||
+        !read_words(state[0], &record, sizeof record) || !read_words(record, fault, sizeof fault)) return;
+    if (!web_crash_info.exchange(0)) return;
+    MemInfo m{};
+    const auto sec = AddressSpace::get().section_at(fault[3]);
+    if (sec && sec->image && AddressSpace::get().query(fault[3], m)) {
+        auto name = sec->host_path.substr(sec->host_path.find_last_of('/') + 1);
+        logf("[doc] x86 exception %08x at %.64s+%x", fault[0], name.c_str(), u32(fault[3] - m.AllocationBase));
+    } else logf("[doc] x86 exception %08x outside image", fault[0]);
+    if (fault[0] == 0xc0000005u && fault[4] >= 2) {
+        u32 access[2];
+        if (read_words(record + 20, access, sizeof access))
+            logf("[doc] access kind %u low address %d", access[0], int(access[1] < 65536));
+    }
+}
+
+NTSYS(NtSetEvent) {
+    if (u32 info = web_crash_info.load(std::memory_order_relaxed)) report_renderer_fault(info, c.th->tid);
+    return event_op(c, 0);
+}
 NTSYS(NtResetEvent) { return event_op(c, 1); }
 NTSYS(NtPulseEvent) { return event_op(c, 2); }
 NTSYS(NtClearEvent) {
