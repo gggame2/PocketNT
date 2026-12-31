@@ -780,7 +780,15 @@ static NTSTATUS map_image_impl(const std::shared_ptr<Section>& sec, u64& base, u
     u64 hb = at, hs = align_up(img.size_of_headers, kPage);
     u32 old;
     as.protect(hb, hs, PAGE_READONLY, old);
-    for (auto& sc : img.sections) protect_section(at, img, sc, section_protection(sc.chars));
+    for (auto& sc : img.sections) {
+        u32 prot = section_protection(sc.chars);
+        // PE32 data here has already been copied into private anonymous pages.
+        // VirtualProtect must report a writable private page when the program
+        // freezes its data. Leave executable and shared sections alone.
+        if (img.x86() && prot == PAGE_WRITECOPY && !(sc.chars & 0x10000000 /* IMAGE_SCN_MEM_SHARED */))
+            prot = PAGE_READWRITE;
+        protect_section(at, img, sc, prot);
+    }
     base = at;
     if (ec_view()) ec_mark_image(at);
     return st::SUCCESS;
