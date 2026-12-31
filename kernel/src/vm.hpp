@@ -102,7 +102,8 @@ private:
         bool extendible = false;  // reserved tail of a file view, until explicitly committed or decommitted
         bool reset_hint = false;  // advised reclaimable via MEM_RESET
         bool changed = false;  // of an image: it could be written to since it was mapped, and may differ from the file
-        bool image_cow = false;  // private PE32 writable data\n        bool image_cow_written = false;  // writing made this page privately writable
+        bool image_cow = false;  // private PE32 writable data
+        bool image_cow_written = false;  // writing made this page privately writable
         bool marked = false;      // reserved, but part of the mapping around it, and closed by marks on its pages
     };
     struct Alloc {
