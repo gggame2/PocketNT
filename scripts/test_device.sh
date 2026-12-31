@@ -30,6 +30,7 @@ if [ ${#names[@]} -eq 0 ]; then
     for f in tests/guest/*.cmd; do
         n=$(basename "$f" .cmd)
         [[ $n == _* ]] && continue  # helpers that tests call
+        [[ $n == imagecow && -z "${X86:-}" ]] && continue  # PE32 image data
         [[ -n "${X86:-}" && ( $n == atomics || $n == answers ) ]] && continue  # these know 64-bit processors and structures only
         [ -f "tests/guest/$n.expected" ] || [ $update = 1 ] || continue
         names+=("$n")
@@ -154,6 +155,7 @@ if command -v zig >/dev/null; then
     guest extendview
     guest handedpipe -municode
     guest codedata
+    [ -z "${X86:-}" ] || guest imagecow
     guest dibs -luser32 -lgdi32 -lcomctl32
     guest gpu -ld3d11 -ld3dcompiler_47 -ldxguid
     guest profile -luserenv -ladvapi32
