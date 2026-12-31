@@ -1,0 +1,48 @@
+name: PocketNT PerfLab
+run-name: PerfLab e275be1d36e4061b03d4d42ff2e310bbe7e10d11 62992800
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: everettjf/PocketNT
+          ref: 'e275be1d36e4061b03d4d42ff2e310bbe7e10d11'
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Set up Android and Zig
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq ninja-build
+          pip install --break-system-packages ziglang==0.17.0 || pip install --break-system-packages ziglang
+          printf '#!/bin/sh\nexec python3 -m ziglang "$@"\n' | sudo tee /usr/local/bin/zig >/dev/null
+          sudo chmod +x /usr/local/bin/zig
+          zig version
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865" "build-tools;36.0.0" "platforms;android-36" >/dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+      - name: Build PerfLab
+        run: |
+          test "$(git rev-parse HEAD)" = e275be1d36e4061b03d4d42ff2e310bbe7e10d11
+          mkdir -p ~/.android
+          keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android \
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 365 -dname "CN=Android Debug"
+          sed -i -E 's/android:versionCode="[0-9]+"/android:versionCode="62992800"/' app/AndroidManifest.xml
+          sed -i '/name="app_name"/s/>PocketNT</>PocketNT PerfLab</' app/res/values/strings.xml
+          POCKETNT_APP_ID=com.pocketnt.perflab ./scripts/build_apk.sh
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          "$bt/apksigner" verify build-apk/PocketNT.apk
+          "$bt/aapt2" dump badging build-apk/PocketNT.apk > badging.txt
+          grep -F "package: name='com.pocketnt.perflab' versionCode='62992800'" badging.txt
+          grep -F "application-label:'PocketNT PerfLab'" badging.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PerfLab-e275be1d36e4061b03d4d42ff2e310bbe7e10d11-62992800
+          path: build-apk/PocketNT.apk
+          if-no-files-found: error
+          retention-days: 7
