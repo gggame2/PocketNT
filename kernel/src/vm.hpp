@@ -85,7 +85,7 @@ public:
     // it is only to be done again.
     bool allowed_since(u64 addr, int access);
     // Prepare tracked private image pages for a kernel-side write.
-    void open_image_cow(u64 addr, u64 len);
+    bool open_image_cow(u64 addr, u64 len);
 
     // Clears PAGE_GUARD from the page containing addr. Returns false when it had none.
     bool clear_guard(u64 addr);
@@ -102,7 +102,7 @@ private:
         bool extendible = false;  // reserved tail of a file view, until explicitly committed or decommitted
         bool reset_hint = false;  // advised reclaimable via MEM_RESET
         bool changed = false;  // of an image: it could be written to since it was mapped, and may differ from the file
-        bool image_cow = false;  // private PE32 writable data, tracked until the first write
+        bool image_cow = false;  // private PE32 writable data\n        bool image_cow_written = false;  // writing made this page privately writable
         bool marked = false;      // reserved, but part of the mapping around it, and closed by marks on its pages
     };
     struct Alloc {

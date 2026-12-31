@@ -4,9 +4,11 @@
 #include <cstdio>
 #include <cstring>
 
-alignas(4096) static volatile unsigned char private_page[3 * 4096] __attribute__((section(".pntrw"))) = {17};
+alignas(4096) static volatile unsigned char private_page[9 * 4096] __attribute__((section(".pntrw"))) = {17};
 alignas(4096) static volatile unsigned char shared_page[4096] __attribute__((section(".pntshr"))) = {19};
 alignas(4096) static const unsigned char readonly_page[4096] __attribute__((section(".pntro"))) = {23};
+
+alignas(4096) static volatile unsigned char* volatile relocated_pointer __attribute__((section(".pntrel"))) = private_page;
 
 static bool query(const char* label, const void* address, DWORD expect = 0) {
     MEMORY_BASIC_INFORMATION mbi{};
@@ -41,6 +43,11 @@ static bool freeze(const char* label, volatile unsigned char* page, DWORD expect
 int main(int argc, char** argv) {
     auto priv = const_cast<unsigned char*>(private_page);
     auto shared = const_cast<unsigned char*>(shared_page);
+    if (argc == 2 && std::strcmp(argv[1], "remote") == 0) {
+        std::printf("remote child byte=%u\n", unsigned(private_page[6 * 4096]));
+        query("remote child after write", priv + 6 * 4096);
+        return private_page[6 * 4096] == 91 ? 0 : 7;
+    }
     if (argc == 2 && std::strcmp(argv[1], "child") == 0) {
         std::printf("child initial private=%u shared=%u\n", unsigned(private_page[0]), unsigned(shared_page[0]));
         if (private_page[0] != 17) return 2;
@@ -51,6 +58,8 @@ int main(int argc, char** argv) {
     std::printf("pointer_bits=%u page_size=%lu\n", unsigned(sizeof(void*) * 8), si.dwPageSize);
     if (sizeof(void*) != 4 || si.dwPageSize != 4096) return 3;
     bool ok = query("private before write", priv, PAGE_WRITECOPY);
+    std::printf("module=%p relocated_pointer=%p expected=%p\n", GetModuleHandleA(nullptr), (void*)relocated_pointer, priv);
+    query("relocated pointer page", const_cast<const void*>(static_cast<volatile void*>(&relocated_pointer)));
     ok = query("shared before write", shared) && ok;
     ok = query("read-only", readonly_page, PAGE_READONLY) && ok;
     ok = query("code", reinterpret_cast<const void*>(&main), PAGE_EXECUTE_READ) && ok;
@@ -72,6 +81,16 @@ int main(int argc, char** argv) {
         bool io = WriteFile(f, &ch, 1, &count, nullptr) && count == 1;
         SetFilePointer(f, 0, nullptr, FILE_BEGIN);
         io = io && ReadFile(f, priv + 8192, 1, &count, nullptr) && count == 1 && private_page[8192] == 73;
+        SetFilePointer(f, 0, nullptr, FILE_BEGIN);
+        count = 0;
+        bool short_read = ReadFile(f, priv + 3 * 4096, 8192, &count, nullptr);
+        std::printf("short read status=%d count=%lu\n", short_read, count);
+        query("short read first page", priv + 3 * 4096);
+        query("short read untouched second page", priv + 4 * 4096);
+        count = 0;
+        bool eof = ReadFile(f, priv + 5 * 4096, 1, &count, nullptr);
+        std::printf("EOF read status=%d count=%lu\n", eof, count);
+        query("EOF read destination", priv + 5 * 4096);
         CloseHandle(f);
         std::printf("ReadFile into COW image page: %s\n", io ? "ok" : "FAILED");
         ok = query("after file read", priv + 8192, PAGE_READWRITE) && io && ok;
@@ -92,5 +111,49 @@ int main(int argc, char** argv) {
     CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
     std::printf("child wait=%lu exit=%lu parent private=%u shared=%u\n", wait, child,
                 unsigned(private_page[0]), unsigned(shared_page[0]));
+    // Same executable: verify that the child's image address is accessible before attempting the write.
+    std::snprintf(command, sizeof command, "\"%s\" remote", exe);
+    pi = {};
+    if (CreateProcessA(nullptr, command, nullptr, nullptr, TRUE, CREATE_SUSPENDED, nullptr, nullptr, &si2, &pi)) {
+        unsigned char value = 255, new_value = 91; SIZE_T bytes = 0;
+        BOOL read = ReadProcessMemory(pi.hProcess, priv + 6 * 4096, &value, 1, &bytes);
+        std::printf("remote initial read=%d bytes=%zu value=%u\n", read, bytes, unsigned(value));
+        if (read && bytes == 1 && value == 0) {
+            MEMORY_BASIC_INFORMATION mbi{};
+            if (VirtualQueryEx(pi.hProcess, priv + 6 * 4096, &mbi, sizeof mbi))
+                std::printf("remote before write Protect=0x%lx\n", mbi.Protect);
+            bytes = 0;
+            BOOL wrote = WriteProcessMemory(pi.hProcess, priv + 6 * 4096, &new_value, 1, &bytes);
+            DWORD error = wrote ? 0 : GetLastError();
+            std::printf("remote write=%d bytes=%zu error=%lu\n", wrote, bytes, error);
+            ok = wrote && bytes == 1 && ok;
+        } else std::printf("remote write not attempted (address unavailable)\n");
+        ResumeThread(pi.hThread);
+        DWORD remote_wait = WaitForSingleObject(pi.hProcess, 15000), remote_exit = 99;
+        GetExitCodeProcess(pi.hProcess, &remote_exit);
+        std::printf("remote wait=%lu exit=%lu\n", remote_wait, remote_exit);
+        ok = remote_wait == WAIT_OBJECT_0 && remote_exit == 0 && ok;
+        CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+    } else std::printf("remote child could not start error=%lu\n", GetLastError());
+    DWORD old = 0;
+    BOOL changed = VirtualProtect(priv, 4096, PAGE_WRITECOPY, &old);
+    std::printf("explicit WRITECOPY on dirty page status=%d old=0x%lx\n", changed, old);
+    ok = query("dirty page explicitly reprotected", priv, PAGE_READWRITE) && changed && old == PAGE_READWRITE && ok;
+    private_page[0] = 37;
+    ok = query("dirty page same-value write again", priv, PAGE_READWRITE) && ok;
+    // Does an explicit READWRITE request copy an otherwise untouched page?
+    DWORD tmp = 0;
+    BOOL rw = VirtualProtect(priv + 7 * 4096, 4096, PAGE_READWRITE, &tmp);
+    std::printf("clean page explicit READWRITE status=%d old=0x%lx\n", rw, tmp);
+    query("clean page explicit READWRITE", priv + 7 * 4096);
+    BOOL wc = VirtualProtect(priv + 7 * 4096, 4096, PAGE_WRITECOPY, &tmp);
+    std::printf("clean page restoring WRITECOPY status=%d old=0x%lx\n", wc, tmp);
+    query("clean page restored WRITECOPY", priv + 7 * 4096);
+    // Mixed range of written and untouched pages must keep distinct protections.
+    private_page[7 * 4096] = 56;
+    wc = VirtualProtect(priv + 7 * 4096, 2 * 4096, PAGE_WRITECOPY, &tmp);
+    std::printf("mixed range WRITECOPY status=%d old=0x%lx\n", wc, tmp);
+    ok = query("mixed first dirty page", priv + 7 * 4096, PAGE_READWRITE) && ok;
+    query("mixed untouched page", priv + 8 * 4096);
     return ok && wait == WAIT_OBJECT_0 && child == 0 && private_page[0] == 37 && private_page[1] == 55 ? 0 : 1;
 }
