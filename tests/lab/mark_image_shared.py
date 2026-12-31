@@ -14,7 +14,7 @@ offset = pe + 24 + size
 names = set()
 for i in range(count):
     s = offset + i*40
-    name = data[s:s+8].rstrip(b"\0")
+    name = bytes(data[s:s+8]).rstrip(b"\0")
     flags = struct.unpack_from("<I", data, s+36)[0]
     if name in (b".pntrw", b".pntshr", b".pntro"):
         names.add(name)
