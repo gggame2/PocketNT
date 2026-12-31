@@ -1,5 +1,5 @@
 name: PocketNT PerfLab
-run-name: PerfLab cb1a4507dbac272347ffcef9f1b55ee8e077c95d 62993574
+run-name: PerfLab cb1a4507dbac272347ffcef9f1b55ee8e077c95d 62994110
 on:
   push:
     branches: [perflab-builder]
@@ -34,17 +34,17 @@ jobs:
           mkdir -p ~/.android
           keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android \
             -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 365 -dname "CN=Android Debug"
-          sed -i -E 's/android:versionCode="[0-9]+"/android:versionCode="62993574"/' app/AndroidManifest.xml
+          sed -i -E 's/android:versionCode="[0-9]+"/android:versionCode="62994110"/' app/AndroidManifest.xml
           sed -i '/name="app_name"/s/>PocketNT</>PocketNT PerfLab</' app/res/values/strings.xml
           POCKETNT_APP_ID=com.pocketnt.perflab ./scripts/build_apk.sh
           bt="$ANDROID_HOME/build-tools/36.0.0"
           "$bt/apksigner" verify build-apk/PocketNT.apk
           "$bt/aapt2" dump badging build-apk/PocketNT.apk > badging.txt
-          grep -F "package: name='com.pocketnt.perflab' versionCode='62993574'" badging.txt
+          grep -F "package: name='com.pocketnt.perflab' versionCode='62994110'" badging.txt
           grep -F "application-label:'PocketNT PerfLab'" badging.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: PerfLab-cb1a4507dbac272347ffcef9f1b55ee8e077c95d-62993574
+          name: PerfLab-cb1a4507dbac272347ffcef9f1b55ee8e077c95d-62994110
           path: build-apk/PocketNT.apk
           if-no-files-found: error
           retention-days: 7
